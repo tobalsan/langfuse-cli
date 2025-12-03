@@ -25,6 +25,11 @@ langfuse sessions
 langfuse sessions --from 1h --env production
 ```
 
+### Get specific session (includes all traces + observations)
+```bash
+langfuse session <session_id>
+```
+
 ### Get last session with all traces + observations
 ```bash
 langfuse sessions --last

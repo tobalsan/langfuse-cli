@@ -168,6 +168,34 @@ def trace(trace_id: str):
 
 
 @cli.command()
+@click.argument("session_id")
+def session(session_id: str):
+    """Get a specific session with all traces"""
+    # Get session details
+    session = make_request("GET", f"/api/public/sessions/{session_id}")
+
+    # Get traces for session
+    traces_data = make_request("GET", "/api/public/traces", {"sessionId": session_id, "limit": 100, "orderBy": "timestamp.asc"})
+
+    output = {
+        "session": session,
+        "traces": []
+    }
+
+    # Format each trace
+    for trace_item in traces_data.get("data", []):
+        trace_detail = make_request("GET", f"/api/public/traces/{trace_item['id']}")
+
+        # Fetch observations for this trace
+        observations_data = make_request("GET", "/api/public/observations", {"traceId": trace_item['id'], "limit": 100})
+        trace_detail["observations"] = observations_data.get("data", [])
+
+        output["traces"].append(format_trace_output(trace_detail))
+
+    console.print(JSON(json.dumps(output, indent=2)))
+
+
+@cli.command()
 @click.option("--from", "from_time", help="Time offset (e.g., 15m, 1h, 2d)")
 @click.option("--env", "environment", help="Filter by environment")
 @click.option("--limit", type=int, default=50, help="Limit results")

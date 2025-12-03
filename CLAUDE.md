@@ -474,6 +474,12 @@ langfuse sessions --from 15m # Get sessions created in the last 15 minutes
 langfuse sessions --env dev # Get sessions created in the dev environment
 ```
 
+Get a specific session:
+
+```bash
+langfuse session <session_id>
+```
+
 Automatically retrieve last session, with the children traces:
 
 ```bash
