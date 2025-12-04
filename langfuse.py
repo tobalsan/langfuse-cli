@@ -5,6 +5,7 @@
 #     "httpx",
 #     "rich",
 #     "click",
+#     "python-dotenv",
 # ]
 # ///
 
@@ -17,6 +18,7 @@ import json
 
 import httpx
 import click
+from dotenv import load_dotenv
 from rich.console import Console
 from rich.json import JSON
 from rich.markdown import Markdown
@@ -26,16 +28,16 @@ console = Console()
 
 def get_api_config():
     """Get API configuration from environment variables."""
-    api_url = os.getenv("LANGFUSE_API_URL")
+    base_url = os.getenv("LANGFUSE_BASE_URL")
     public_key = os.getenv("LANGFUSE_PUBLIC_KEY")
     secret_key = os.getenv("LANGFUSE_SECRET_KEY")
 
-    if not all([api_url, public_key, secret_key]):
+    if not all([base_url, public_key, secret_key]):
         console.print("[red]Error: Missing required environment variables[/red]")
-        console.print("Required: LANGFUSE_API_URL, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY")
+        console.print("Required: LANGFUSE_BASE_URL, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY")
         sys.exit(1)
 
-    return api_url, public_key, secret_key
+    return base_url, public_key, secret_key
 
 
 def parse_time_offset(offset: str) -> str:
@@ -112,9 +114,14 @@ def format_trace_output(trace_data: dict) -> dict:
 
 
 @click.group()
-def cli():
+@click.option("--env-file", type=click.Path(exists=True), help="Path to .env file to load environment variables")
+@click.pass_context
+def cli(ctx, env_file):
     """Langfuse CLI - Interact with Langfuse API"""
-    pass
+    ctx.ensure_object(dict)
+    if env_file:
+        load_dotenv(env_file)
+        ctx.obj['env_file_loaded'] = True
 
 
 @cli.command()
