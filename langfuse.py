@@ -58,15 +58,17 @@ def parse_time_offset(offset: str) -> str:
     return timestamp.isoformat().replace('+00:00', 'Z')
 
 
-def make_request(method: str, endpoint: str, params: Optional[dict] = None):
+def make_request(method: str, endpoint: str, params: Optional[dict] = None, json_body: Optional[dict] = None):
     """Make authenticated request to Langfuse API."""
     api_url, public_key, secret_key = get_api_config()
     url = f"{api_url.rstrip('/')}{endpoint}"
 
     with httpx.Client(auth=(public_key, secret_key), timeout=30.0) as client:
         try:
-            response = client.request(method, url, params=params)
+            response = client.request(method, url, params=params, json=json_body)
             response.raise_for_status()
+            if response.status_code == 204:
+                return None
             return response.json()
         except httpx.HTTPStatusError as e:
             console.print(f"[red]HTTP Error {e.response.status_code}[/red]")
@@ -255,6 +257,120 @@ def sessions(from_time: Optional[str], environment: Optional[str], limit: int, p
     else:
         data = make_request("GET", "/api/public/sessions", params)
         console.print(JSON(json.dumps(data, indent=2)))
+
+
+@cli.group()
+def prompt():
+    """Prompt management commands"""
+    pass
+
+
+@prompt.command("list")
+@click.option("--name", help="Filter by prompt name")
+@click.option("--label", help="Filter by label")
+@click.option("--tag", help="Filter by tag")
+@click.option("--limit", type=int, default=50, help="Limit results")
+@click.option("--page", type=int, default=1, help="Page number")
+def prompt_list(name: Optional[str], label: Optional[str], tag: Optional[str], limit: int, page: int):
+    """List prompts"""
+    params = {"limit": limit, "page": page}
+    if name:
+        params["name"] = name
+    if label:
+        params["label"] = label
+    if tag:
+        params["tag"] = tag
+
+    data = make_request("GET", "/api/public/v2/prompts", params)
+    console.print(JSON(json.dumps(data, indent=2)))
+
+
+@prompt.command("get")
+@click.argument("name")
+@click.option("--version", type=int, help="Specific version number")
+@click.option("--label", help="Label (defaults to 'production' if no version/label set)")
+def prompt_get(name: str, version: Optional[int], label: Optional[str]):
+    """Get a specific prompt by name"""
+    from urllib.parse import quote
+    encoded_name = quote(name, safe="")
+    params = {}
+    if version is not None:
+        params["version"] = version
+    if label:
+        params["label"] = label
+
+    data = make_request("GET", f"/api/public/v2/prompts/{encoded_name}", params if params else None)
+    console.print(JSON(json.dumps(data, indent=2)))
+
+
+@prompt.command("create")
+@click.argument("name")
+@click.option("--type", "prompt_type", type=click.Choice(["text", "chat"]), default="text", help="Prompt type")
+@click.option("--prompt", "prompt_content", required=True, help="Prompt content (string for text, JSON array for chat)")
+@click.option("--config", help="Config JSON object")
+@click.option("--label", "labels", multiple=True, help="Labels for this version (can specify multiple)")
+@click.option("--tag", "tags", multiple=True, help="Tags for the prompt (can specify multiple)")
+@click.option("--message", "commit_message", help="Commit message for this version")
+def prompt_create(name: str, prompt_type: str, prompt_content: str, config: Optional[str], labels: tuple, tags: tuple, commit_message: Optional[str]):
+    """Create a new prompt version"""
+    body = {"name": name, "type": prompt_type}
+
+    if prompt_type == "chat":
+        body["prompt"] = json.loads(prompt_content)
+    else:
+        body["prompt"] = prompt_content
+
+    if config:
+        body["config"] = json.loads(config)
+    if labels:
+        body["labels"] = list(labels)
+    if tags:
+        body["tags"] = list(tags)
+    if commit_message:
+        body["commitMessage"] = commit_message
+
+    data = make_request("POST", "/api/public/v2/prompts", json_body=body)
+    console.print(JSON(json.dumps(data, indent=2)))
+
+
+@prompt.command("delete")
+@click.argument("name")
+@click.option("--version", type=int, help="Delete specific version")
+@click.option("--label", help="Delete versions with this label")
+@click.option("--yes", "-y", is_flag=True, help="Skip confirmation")
+def prompt_delete(name: str, version: Optional[int], label: Optional[str], yes: bool):
+    """Delete a prompt (all versions if no version/label specified)"""
+    from urllib.parse import quote
+    encoded_name = quote(name, safe="")
+
+    if not yes:
+        target = f"version {version}" if version else (f"label '{label}'" if label else "ALL versions")
+        if not click.confirm(f"Delete prompt '{name}' ({target})?"):
+            console.print("[yellow]Cancelled[/yellow]")
+            return
+
+    params = {}
+    if version is not None:
+        params["version"] = version
+    if label:
+        params["label"] = label
+
+    make_request("DELETE", f"/api/public/v2/prompts/{encoded_name}", params if params else None)
+    console.print(f"[green]Deleted prompt '{name}'[/green]")
+
+
+@prompt.command("update-labels")
+@click.argument("name")
+@click.argument("version", type=int)
+@click.option("--label", "labels", multiple=True, required=True, help="New labels (can specify multiple)")
+def prompt_update_labels(name: str, version: int, labels: tuple):
+    """Update labels for a specific prompt version"""
+    from urllib.parse import quote
+    encoded_name = quote(name, safe="")
+
+    body = {"newLabels": list(labels)}
+    data = make_request("PATCH", f"/api/public/v2/prompts/{encoded_name}/versions/{version}", json_body=body)
+    console.print(JSON(json.dumps(data, indent=2)))
 
 
 if __name__ == "__main__":
